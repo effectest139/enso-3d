@@ -162,6 +162,8 @@ const TEXT = {
     cold: '찬 해수층',
     wind: '무역풍 (동 → 서, 셀수록 빠르고 굵고 진함)',
     flow: '따뜻한 표층 해수의 흐름 (동 → 서)',
+    upwelling: '용승 (동쪽에서 찬 해수가 위로 올라옴, 셀수록 빠르고 많고 진함)',
+    air: '대기 순환 (올라감 → 높은 곳에서 동쪽으로 → 내려옴)',
   },
   modelNote:
     '※ 화면 속 층의 두께와 깊이는 개념을 보여 주려고 내가 정한 모델 값이며, ' +
@@ -205,6 +207,8 @@ const COLORS = {
   edge: 0x4a5560,        // 블록 테두리 선
   wind: 0x7d9cbd,        // 무역풍 화살표 (회청색)
   flow: 0xfff4d8,        // 표층 해수 입자 (밝은 크림색)
+  upwelling: 0xbfe9ff,   // 용승 입자 (옅은 하늘색, 찬 해수)
+  air: 0xa58fd6,         // 대기 순환 고리·하강 기류 (연보라)
 };
 
 // ---- 1-3. 블록 크기 (3D 공간 단위) ----
@@ -226,29 +230,44 @@ const BLOCK = {
 //    surfaceFlow : 따뜻한 표층 해수가 서쪽으로 가는 속도 (평상시 = 1.0 기준의 배율)
 //    → 엘니뇨도 0보다 큰 값(약하게)만 쓴다. 0이나 음수(반대 방향)는 쓰지 않는다.
 //      엔픽이 엘니뇨 때 무역풍·서쪽 흐름이 "약해진다"까지만 설명하기 때문이다.
+//
+//    upwelling : 동태평양 용승 세기 (평상시 = 1.0 기준의 배율)
+//    riseX     : 공기가 올라가는 위치 (-1 = 서쪽 끝, 0 = 가운데, +1 = 동쪽 끝)
+//                ※ 4단계에서 구름(비구름)의 위치도 이 riseX를 쓸 예정이다.
+//    sinkX     : 공기가 내려오는 위치 (riseX와 같은 방식)
+//    westSink  : 서쪽 하강 기류 세기 (0이면 보이지 않음)
+//    → 순환 고리의 방향은 모든 모드에서 같다(올라감 → 높은 곳에서 동쪽으로 → 내려옴).
+//      엘니뇨는 고리를 약하게, 작게, 중앙·동쪽으로 옮겨 표현한다(엔픽 글과 NOAA 기준).
 const MODES = {
   normal: {
     warmWest: 2.0,  warmEast: 0.6,   // 서쪽 두껍고, 동쪽 얇다
     thermoWest: 2.3, thermoEast: 0.9, // 서쪽 깊고, 동쪽 얕다
     tradeWind: 1.0,                   // 무역풍 보통 (기준)
     surfaceFlow: 1.0,                 // 서쪽 흐름 보통 (기준)
-    // ---- 다음 단계에서 추가할 자리 ----
-    // upwelling:    동태평양 용승 세기
-    // rainX:        강수(비구름) 위치 (서↔동)
+    upwelling: 1.0,                   // 용승 보통 (기준)
+    riseX: -0.6,                      // 서쪽에서 공기가 올라감 (상승 기류)
+    sinkX: 0.85,                      // 동쪽에서 공기가 내려옴 (하강 기류)
+    westSink: 0,                      // 서쪽 하강 기류 없음
   },
   elNino: {
     warmWest: 1.4,  warmEast: 1.1,   // 서쪽 얇아지고, 동쪽 두꺼워짐
     thermoWest: 1.7, thermoEast: 1.4, // 기울기가 완만해짐
     tradeWind: 0.35,                  // 무역풍 약화
     surfaceFlow: 0.35,                // 서쪽 흐름 약해짐
-    // upwelling, rainX: 다음 단계
+    upwelling: 0.3,                   // 용승 약화
+    riseX: 0.3,                       // 올라가는 곳이 중앙·동쪽으로 옮겨 감
+    sinkX: 0.85,
+    westSink: 0.6,                    // 서쪽에 하강 기류 (가뭄 쪽)
   },
   laNina: {
     warmWest: 2.5,  warmEast: 0.3,   // 서쪽 더 두껍고, 동쪽 더 얇음
     thermoWest: 2.8, thermoEast: 0.6, // 평상시보다 가파름
     tradeWind: 1.6,                   // 무역풍 강화
     surfaceFlow: 1.6,                 // 서쪽 흐름 강해짐
-    // upwelling, rainX: 다음 단계
+    upwelling: 1.6,                   // 용승 강화
+    riseX: -0.7,                      // 평상시보다 더 서쪽에서 올라감
+    sinkX: 0.9,
+    westSink: 0,
   },
 };
 
@@ -273,6 +292,29 @@ const FLOW = {
   baseSpeed: 0.07,              // 기준 속도 (1초에 블록 길이의 몇 배를 가는지)
   size: 0.2,                    // 입자 크기
 };
+const UPWELL = {
+  maxCount: 60,                 // 용승 입자 최대 개수 (세기가 maxStrength일 때 전부 보임)
+  maxStrength: 1.6,             // 이 세기일 때 입자를 전부 보여 준다
+  xFrom: 0.8, xTo: 0.97,        // 서→동 위치(0~1) 중 입자가 있는 범위 = 동쪽 가장자리 근처
+  startBelow: 1.3,              // 수온 약층 아래 얼마나 깊은 곳에서 출발하는지
+  baseSpeed: 0.35,              // 기준 속도 (1초에 올라오는 거리의 몇 배를 가는지)
+  size: 0.22,
+};
+const LOOP = {
+  z: 0,                         // 고리가 놓이는 앞뒤 위치
+  yLow: 0.6,                    // 고리 아래쪽 높이 (해수면 바로 위)
+  baseHeight: 2.5,              // 고리 높이 = baseHeight + heightPerWind × 무역풍 세기
+  heightPerWind: 1.8,
+  arrowCount: 8,                // 고리 위를 도는 화살촉 개수
+  baseSpeed: 1.6,               // 기준 속도 (초당 이동 거리)
+  linePoints: 80,               // 고리 선을 몇 개의 점으로 그릴지
+};
+const WEST_SINK = {
+  x: -0.65,                     // 서쪽 하강 기류 위치 (riseX와 같은 방식, -1 ~ +1)
+  yTop: 3.6, yBottom: 1.0,      // 위에서 아래로 내려오는 구간
+  arrowCount: 3,
+  baseSpeed: 1.2,
+};
 
 /* =====================================================================
    2. 장면 만들기
@@ -290,11 +332,11 @@ sceneBox.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
-camera.position.set(4, 4, 17);
+camera.position.set(4, 4.5, 19); // 위쪽 대기 순환 고리까지 보이도록 조금 멀리
 
 // 마우스로 돌려 보기
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, -1, 0); // 블록과 그 위 바람까지 한 화면에 들어오도록 중심을 조금 위로
+controls.target.set(0, 0.3, 0); // 바닷속 블록과 공중의 바람·순환 고리가 한 화면에 들어오도록
 controls.enableDamping = true;
 controls.minDistance = 8;
 controls.maxDistance = 40;
@@ -414,7 +456,8 @@ makeLabel(TEXT.east).position.set(BLOCK.width / 2, 1.1, 0);
 /* =====================================================================
    3. 움직이는 요소
    - 2단계: 무역풍 화살표, 표층 해수 입자
-   - 다음 단계에서 용승, 구름·비를 여기에 추가한다.
+   - 3단계: 용승 입자, 대기 순환 고리, 서쪽 하강 기류
+   - 4단계에서 구름·비를 여기에 추가한다.
    - 여기 있는 update 함수들은 current 값만 읽는다. 모드별 if 분기는 없다.
      (current는 4번 구역에 있지만, update 함수는 반복 루프에서 불리므로 문제없다.)
    ===================================================================== */
@@ -554,6 +597,173 @@ function updateSurfaceFlow(dt) {
   flowGeometry.computeBoundingSphere();
 }
 
+/* ---- 3-3. 용승 입자 ----
+   동쪽 가장자리 근처에서 찬 해수가 아래에서 위로 올라오는 점들.
+   출발: 수온 약층보다 UPWELL.startBelow만큼 더 깊은 곳 (찬 해수층)
+   도착: 해수면
+   → 수온 약층 깊이(thermo)가 바뀌면 출발 깊이가 바뀌어 올라오는 거리도 같이 바뀐다.
+   용승이 셀수록(upwelling이 클수록): 빠르게 올라오고, 개수가 많고, 진하다.
+   표층 해수 입자처럼 블록이 불투명해서 앞 단면에 붙여 보여 준다. */
+const upT = new Float32Array(UPWELL.maxCount);  // 서→동 위치 (xFrom ~ xTo 사이)
+const upP = new Float32Array(UPWELL.maxCount);  // 올라온 정도 (0 = 출발 깊이, 1 = 해수면)
+for (let i = 0; i < UPWELL.maxCount; i++) {
+  upT[i] = UPWELL.xFrom + Math.random() * (UPWELL.xTo - UPWELL.xFrom);
+  upP[i] = Math.random();
+}
+
+const upGeometry = new THREE.BufferGeometry();
+upGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(UPWELL.maxCount * 3), 3));
+const upMaterial = new THREE.PointsMaterial({
+  color: COLORS.upwelling,
+  size: UPWELL.size,
+  map: makeDotTexture(),
+  transparent: true,
+  alphaTest: 0.3,
+});
+scene.add(new THREE.Points(upGeometry, upMaterial));
+
+// 서→동 위치 t(0~1)에서 수온 약층 깊이
+function thermoDepthAt(t) {
+  return current.thermoWest + (current.thermoEast - current.thermoWest) * t;
+}
+
+function updateUpwelling(dt) {
+  const u = current.upwelling;                                    // 지금 용승 세기
+  const step = UPWELL.baseSpeed * u * dt;                         // 세기 → 올라오는 속도
+  const visible = Math.round(UPWELL.maxCount * Math.min(1, u / UPWELL.maxStrength)); // 세기 → 개수
+  upMaterial.opacity = Math.min(1, 0.3 + 0.45 * u);               // 세기 → 진하기
+
+  const pos = upGeometry.attributes.position;
+  const zFront = BLOCK.thickness / 2 + 0.03;
+  for (let i = 0; i < UPWELL.maxCount; i++) {
+    upP[i] += step;                       // 위로 올라감
+    if (upP[i] > 1) upP[i] -= 1;          // 해수면에 닿으면 다시 아래에서 출발
+    const t = upT[i];
+    const startY = -(thermoDepthAt(t) + UPWELL.startBelow); // 출발 깊이 (y는 음수)
+    const y = startY * (1 - upP[i]);                         // 출발 깊이 → 0(해수면)
+    pos.setXYZ(i, -HALF_W + t * BLOCK.width, y, zFront);
+  }
+  pos.needsUpdate = true;
+  upGeometry.computeBoundingSphere();
+  upGeometry.setDrawRange(0, visible);    // 앞에서부터 visible개만 그린다
+}
+
+/* ---- 3-4. 대기 순환 고리 ----
+   바다 위 공중의 뒤집힌 U자 모양 길:
+     riseX에서 위로 올라감 → 높은 곳에서 서쪽 → 동쪽으로 → sinkX에서 내려옴
+   고리의 아래쪽(지표 근처에서 동 → 서)은 2단계의 무역풍 화살표가 맡으므로 다시 그리지 않는다.
+   → 무역풍 화살표와 합쳐서 하나의 닫힌 고리가 된다.
+   매 프레임 current.riseX, current.sinkX, current.tradeWind로 길을 새로 만든다.
+   그래서 모드를 바꾸면 올라가는 위치가 부드럽게 옮겨 가고, 고리 크기도 부드럽게 바뀐다.
+   무역풍이 셀수록(tradeWind가 클수록): 고리가 높고, 화살촉이 빠르고 크고, 진하다.
+   방향은 언제나 같다(올라감 → 동쪽 → 내려옴). */
+function makeLoopPath() {
+  const w = current.tradeWind;
+  const xRise = current.riseX * HALF_W;              // -1~+1 → 실제 x 좌표
+  const xSink = current.sinkX * HALF_W;
+  const yLow = LOOP.yLow;
+  const yHigh = yLow + LOOP.baseHeight + LOOP.heightPerWind * w;
+  const z = LOOP.z;
+  // 모서리를 둥글게: 반지름은 고리 폭·높이보다 너무 크지 않게
+  const r = Math.min(0.9, (xSink - xRise) / 3, (yHigh - yLow) / 3);
+
+  const P = (x, y) => new THREE.Vector3(x, y, z);
+  const path = new THREE.CurvePath();
+  path.add(new THREE.LineCurve3(P(xRise, yLow), P(xRise, yHigh - r)));                              // 올라감
+  path.add(new THREE.QuadraticBezierCurve3(P(xRise, yHigh - r), P(xRise, yHigh), P(xRise + r, yHigh))); // 모서리
+  path.add(new THREE.LineCurve3(P(xRise + r, yHigh), P(xSink - r, yHigh)));                         // 높은 곳: 서 → 동
+  path.add(new THREE.QuadraticBezierCurve3(P(xSink - r, yHigh), P(xSink, yHigh), P(xSink, yHigh - r))); // 모서리
+  path.add(new THREE.LineCurve3(P(xSink, yHigh - r), P(xSink, yLow)));                              // 내려옴
+  return path;
+}
+
+// 고리 선 (점 개수는 고정, 위치만 매 프레임 바꾼다)
+const loopLineGeometry = new THREE.BufferGeometry();
+loopLineGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((LOOP.linePoints + 1) * 3), 3));
+const loopLineMaterial = new THREE.LineBasicMaterial({ color: COLORS.air, transparent: true });
+scene.add(new THREE.Line(loopLineGeometry, loopLineMaterial));
+
+// 고리 위를 도는 화살촉(원뿔) — 재질을 하나로 같이 쓴다
+const airMaterial = new THREE.MeshStandardMaterial({
+  color: COLORS.air,
+  roughness: 0.6,
+  transparent: true,
+  depthWrite: false,
+});
+const airHeadGeo = new THREE.ConeGeometry(0.17, 0.45, 16); // 기본 방향: 끝이 위(+y)
+const UP = new THREE.Vector3(0, 1, 0);
+
+const loopHeads = [];
+const loopU = new Float32Array(LOOP.arrowCount); // 길 위 위치 (0 = 올라가기 시작, 1 = 다 내려옴)
+for (let i = 0; i < LOOP.arrowCount; i++) {
+  const head = new THREE.Mesh(airHeadGeo, airMaterial);
+  scene.add(head);
+  loopHeads.push(head);
+  loopU[i] = i / LOOP.arrowCount; // 간격을 고르게
+}
+
+function updateLoop(dt) {
+  const w = current.tradeWind;
+  const path = makeLoopPath();
+  const length = path.getLength();
+
+  // 선 다시 그리기
+  const pts = path.getSpacedPoints(LOOP.linePoints);
+  const linePos = loopLineGeometry.attributes.position;
+  pts.forEach((p, i) => linePos.setXYZ(i, p.x, p.y, p.z));
+  linePos.needsUpdate = true;
+  loopLineGeometry.computeBoundingSphere();
+
+  // 세기 → 진하기
+  loopLineMaterial.opacity = Math.min(0.9, 0.15 + 0.5 * w);
+  airMaterial.opacity = Math.min(1, 0.25 + 0.5 * w);
+  const size = 0.6 + 0.5 * w; // 세기 → 화살촉 크기
+
+  // 화살촉 움직이기: 실제 속도(거리/초)를 길 전체 길이로 나눠 0~1 단위로 바꾼다
+  const step = (LOOP.baseSpeed * w * dt) / length;
+  for (let i = 0; i < LOOP.arrowCount; i++) {
+    loopU[i] = (loopU[i] + step) % 1;   // 끝까지 가면 처음(올라가는 곳)으로
+    const u = loopU[i];
+    const head = loopHeads[i];
+    head.position.copy(path.getPointAt(u));
+    head.quaternion.setFromUnitVectors(UP, path.getTangentAt(u).normalize()); // 길 방향을 향하게
+    head.scale.setScalar(size);
+  }
+}
+
+/* ---- 3-5. 서쪽 하강 기류 ----
+   서쪽 하늘에서 아래로 내려오는 작은 화살촉.
+   westSink가 클수록 진하고 크다. westSink가 0이면 보이지 않는다.
+   (모드를 보고 켜고 끄는 것이 아니라, 값이 0에 가까워지면 저절로 사라진다.) */
+const westSinkMaterial = airMaterial.clone(); // 색은 대기 순환과 같고, 진하기만 따로
+const westSinkHeads = [];
+const westSinkP = new Float32Array(WEST_SINK.arrowCount); // 내려온 정도 (0 = 위, 1 = 아래)
+const DOWN = new THREE.Vector3(0, -1, 0);
+for (let i = 0; i < WEST_SINK.arrowCount; i++) {
+  const head = new THREE.Mesh(airHeadGeo, westSinkMaterial);
+  head.quaternion.setFromUnitVectors(UP, DOWN); // 끝이 아래를 향하게
+  scene.add(head);
+  westSinkHeads.push(head);
+  westSinkP[i] = i / WEST_SINK.arrowCount;
+}
+
+function updateWestSink(dt) {
+  const s = current.westSink;
+  const shown = s > 0.02; // 값이 거의 0이면 아예 그리지 않는다
+  westSinkMaterial.opacity = Math.min(1, s * 1.4);
+  const x = WEST_SINK.x * HALF_W;
+  const step = WEST_SINK.baseSpeed * dt / (WEST_SINK.yTop - WEST_SINK.yBottom);
+
+  for (let i = 0; i < WEST_SINK.arrowCount; i++) {
+    westSinkP[i] = (westSinkP[i] + step) % 1;
+    const p = westSinkP[i];
+    const head = westSinkHeads[i];
+    head.visible = shown;
+    head.position.set(x, WEST_SINK.yTop + (WEST_SINK.yBottom - WEST_SINK.yTop) * p, LOOP.z);
+    head.scale.setScalar(0.5 + 0.8 * s);
+  }
+}
+
 /* =====================================================================
    4. 상태 전환
    - selectedMode : 지금 고른 모드 이름 ('normal' / 'elNino' / 'laNina')
@@ -614,7 +824,7 @@ function initUI() {
 
   // 범례: 색 칸 + 이름
   const legend = document.getElementById('legend');
-  for (const key of ['warm', 'thermocline', 'cold', 'wind', 'flow']) {
+  for (const key of ['warm', 'thermocline', 'cold', 'wind', 'flow', 'upwelling', 'air']) {
     const li = document.createElement('li');
     const sw = document.createElement('span');
     sw.className = 'swatch';
@@ -657,6 +867,9 @@ function loop() {
   applyCurrent();
   updateWind(dt);
   updateSurfaceFlow(dt);
+  updateUpwelling(dt);
+  updateLoop(dt);
+  updateWestSink(dt);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
