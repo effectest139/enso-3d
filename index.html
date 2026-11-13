@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>엘니뇨·라니냐 3D</title>
+<style>
+  /* ---------- 화면 배치(CSS) ----------
+     왼쪽: 설명 / 오른쪽: 3D / 아래: 모드 버튼 */
+  :root {
+    --bg: #f4f1ea;
+    --panel: #ffffff;
+    --text: #1f2328;
+    --muted: #5b6370;
+    --line: #d9d4c7;
+    --accent: #c4561b;
+    --btn: #ece7dc;
+    --scene-bg: #e6edf2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181c;
+      --panel: #1d2127;
+      --text: #e8e6e1;
+      --muted: #a2a8b3;
+      --line: #333944;
+      --accent: #f08a3c;
+      --btn: #2a2f37;
+      --scene-bg: #1a2129;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    display: grid;
+    grid-template-columns: minmax(260px, 360px) 1fr;
+    grid-template-rows: 1fr auto;
+    grid-template-areas:
+      "info scene"
+      "modes modes";
+    gap: 12px;
+    padding: 12px;
+  }
+  #info {
+    grid-area: info;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    overflow-y: auto;
+  }
+  #info h1 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 0 0 4px; }
+  #info h2 { font-size: 24px; margin: 0 0 14px; color: var(--accent); }
+  #info p.body { font-size: 16px; line-height: 1.75; margin: 0 0 18px; }
+  .legend { list-style: none; padding: 0; margin: 0 0 16px; font-size: 14px; }
+  .legend li { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .legend span.swatch { width: 18px; height: 12px; border-radius: 3px; display: inline-block; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+  #scene {
+    grid-area: scene;
+    position: relative;
+    background: var(--scene-bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    min-height: 320px;
+  }
+  #scene canvas { display: block; width: 100%; height: 100%; }
+  #scene .hint {
+    position: absolute; right: 10px; bottom: 8px;
+    font-size: 12px; color: var(--muted); pointer-events: none;
+  }
+  #modes {
+    grid-area: modes;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+  }
+  #modes button {
+    font: inherit;
+    font-size: 16px;
+    padding: 10px 26px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--btn);
+    color: var(--text);
+    cursor: pointer;
+  }
+  #modes button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 700;
+  }
+  /* 좁은 화면(휴대폰)에서는 위아래로 쌓는다 */
+  @media (max-width: 760px) {
+    body {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 55vh auto;
+      grid-template-areas: "info" "scene" "modes";
+      height: auto;
+    }
+    #modes button { padding: 10px 16px; }
+  }
+</style>
+</head>
+<body>
+  <!-- 왼쪽: 설명 영역 (글은 스크립트 맨 위 TEXT에서 채운다) -->
+  <section id="info">
+    <h1 id="app-title"></h1>
+    <h2 id="mode-title"></h2>
+    <p class="body" id="mode-body"></p>
+    <ul class="legend" id="legend"></ul>
+    <p class="note" id="model-note"></p>
+  </section>
+
+  <!-- 오른쪽: 3D 영역 (캔버스는 스크립트가 넣는다) -->
+  <section id="scene">
+    <div class="hint" id="hint"></div>
+  </section>
+
+  <!-- 아래: 모드 버튼 3개 -->
+  <nav id="modes">
+    <button type="button" data-mode="normal"></button>
+    <button type="button" data-mode="elNino"></button>
+    <button type="button" data-mode="laNina"></button>
+  </nav>
+
+<!-- Three.js를 CDN에서 버전을 고정(0.160.0)해서 불러온다 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =====================================================================
+   1. 설정 (텍스트 · 색 · MODES)
+   - 화면에 나오는 글, 색, 모드별 값을 전부 여기 모아 둔다.
+   - 내용을 고치고 싶으면 대부분 이 구역만 고치면 된다.
+   ===================================================================== */
+
+// ---- 1-1. 화면에 보이는 글 ----
+// 설명 글은 PRD.md 4번 개념 표를 내 말로 풀어 쓴 것이다.
+const TEXT = {
+  appTitle: '엘니뇨·라니냐 3D — 적도 태평양 단면',
+  hint: '마우스로 끌면 돌아가고, 휠로 확대·축소',
+  west: '서',
+  east: '동',
+  legend: {
+    warm: '따뜻한 해수층',
+    thermocline: '수온 약층 (수온이 깊이에 따라 급하게 바뀌는 얇은 층)',
+    cold: '찬 해수층',
+  },
+  modelNote:
+    '※ 화면 속 층의 두께와 깊이는 개념을 보여 주려고 내가 정한 모델 값이며, ' +
+    '실제 관측값이 아니다. 왼쪽이 서태평양, 오른쪽이 동태평양이다.',
+  modes: {
+    normal: {
+      button: '평상시',
+      title: '평상시',
+      body:
+        '적도 부근에서는 무역풍이 동쪽에서 서쪽으로 불어, 따뜻한 표층 바닷물을 서태평양 쪽으로 밀어 보낸다. ' +
+        '그래서 서쪽에는 따뜻한 물이 두껍게 쌓이고, 수온 약층도 깊은 곳에 있다. ' +
+        '동쪽은 빠져나간 물을 아래의 찬물이 올라와 채우기(용승) 때문에 따뜻한 층이 얇고 수온 약층이 얕다. ' +
+        '그 결과 서쪽은 비가 많이 오고, 동쪽은 수온이 낮고 건조하다.',
+    },
+    elNino: {
+      button: '엘니뇨',
+      title: '엘니뇨',
+      body:
+        '엘니뇨는 적도 부근 동태평양의 표층 수온이 평소보다 높아지는 현상이다. ' +
+        '무역풍이 약해져 따뜻한 바닷물이 서쪽으로 덜 밀려가고, 동쪽에 더 많이 머문다. ' +
+        '그래서 서쪽의 따뜻한 층은 얇아지고 동쪽은 두꺼워져, 수온 약층의 기울기가 완만해진다. ' +
+        '동쪽은 용승이 약해지고 비가 많이 와 홍수가 나기 쉽고, 서쪽은 오히려 가뭄이 들 수 있다.',
+    },
+    laNina: {
+      button: '라니냐',
+      title: '라니냐',
+      body:
+        '라니냐는 적도 부근 동태평양의 해수면 온도가 평소보다 낮아지는 현상이다. ' +
+        '무역풍이 평소보다 강해져 따뜻한 바닷물이 서쪽으로 더 많이 몰린다. ' +
+        '서쪽의 따뜻한 층은 더 두꺼워지고 동쪽은 더 얇아져, 수온 약층이 평상시보다 가파르게 기운다. ' +
+        '동쪽은 용승이 강해져 더 차갑고 건조해지고, 서쪽은 비가 더 많이 와 홍수가 날 수 있다.',
+    },
+  },
+};
+
+// ---- 1-2. 색 ----
+const COLORS = {
+  warm: 0xf08a3c,        // 따뜻한 해수 (주황 계열)
+  thermocline: 0xf6e7b0, // 수온 약층 (밝은 경계면)
+  cold: 0x2f6fb0,        // 찬 해수 (파랑 계열)
+  edge: 0x4a5560,        // 블록 테두리 선
+};
+
+// ---- 1-3. 블록 크기 (3D 공간 단위) ----
+const BLOCK = {
+  width: 12,     // 서 → 동 길이 (x축)
+  depth: 5,      // 바다 깊이 (y축, 해수면 y=0에서 아래로 5)
+  thickness: 3,  // 단면 블록의 두께 (z축, 앞뒤 길이)
+  segments: 24,  // 서→동을 몇 칸으로 나눠 그릴지 (많을수록 매끈)
+};
+
+// ---- 1-4. MODES: 모드별 값 ----
+// ※ 모든 값은 개념을 보여 주려고 내가 정한 '모델 값'이다. 실제 관측값이 아니다.
+//    단위는 위 BLOCK과 같은 3D 공간 단위이고, 해수면(0)에서 아래로 잰 깊이다.
+//    warmWest/warmEast       : 따뜻한 해수층 두께 (해수면 ~ 수온 약층 윗면)
+//    thermoWest/thermoEast   : 수온 약층 깊이 (해수면 ~ 수온 약층 아랫면)
+//    → 수온 약층 = warm ~ thermo 사이의 얇은 띠
+const MODES = {
+  normal: {
+    warmWest: 2.0,  warmEast: 0.6,   // 서쪽 두껍고, 동쪽 얇다
+    thermoWest: 2.3, thermoEast: 0.9, // 서쪽 깊고, 동쪽 얕다
+    // ---- 다음 단계에서 추가할 자리 ----
+    // tradeWind:    무역풍 세기
+    // surfaceSpeed: 표층 해수(서쪽으로 가는 흐름) 속도
+    // upwelling:    동태평양 용승 세기
+    // rainX:        강수(비구름) 위치 (서↔동)
+  },
+  elNino: {
+    warmWest: 1.4,  warmEast: 1.1,   // 서쪽 얇아지고, 동쪽 두꺼워짐
+    thermoWest: 1.7, thermoEast: 1.4, // 기울기가 완만해짐
+    // tradeWind, surfaceSpeed, upwelling, rainX: 다음 단계
+  },
+  laNina: {
+    warmWest: 2.5,  warmEast: 0.3,   // 서쪽 더 두껍고, 동쪽 더 얇음
+    thermoWest: 2.8, thermoEast: 0.6, // 평상시보다 가파름
+    // tradeWind, surfaceSpeed, upwelling, rainX: 다음 단계
+  },
+};
+
+// 값이 목표를 따라가는 빠르기 (클수록 빨리 바뀐다)
+const FOLLOW_SPEED = 2.5;
+
+/* =====================================================================
+   2. 장면 만들기
+   - 렌더러, 카메라, 빛, 마우스 회전(OrbitControls)
+   - 단면 블록의 세 층(따뜻한 해수 / 수온 약층 / 찬 해수)
+   - "서", "동" 글자와 테두리
+   ===================================================================== */
+
+const sceneBox = document.getElementById('scene');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+sceneBox.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+camera.position.set(4, 4, 17);
+
+// 마우스로 돌려 보기
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, -BLOCK.depth / 2, 0); // 블록 가운데를 중심으로 돈다
+controls.enableDamping = true;
+controls.minDistance = 8;
+controls.maxDistance = 40;
+
+// 빛: 전체를 밝히는 빛 + 한쪽에서 비추는 빛 (면이 구분되게)
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(5, 10, 8);
+scene.add(sun);
+
+/* ---- 층 하나를 만드는 함수 ----
+   층은 "윗면 깊이"와 "아랫면 깊이"가 서→동으로 바뀌는 두툼한 판이다.
+   서→동을 segments 칸으로 나누고, 각 x 위치마다 점 4개를 둔다:
+     앞-위, 앞-아래, 뒤-위, 뒤-아래
+   점의 위치는 updateLayer()가 매 프레임 다시 계산한다. */
+function makeLayer(color) {
+  const n = BLOCK.segments;
+  const positions = new Float32Array((n + 1) * 4 * 3); // 점 개수 × xyz
+  const index = [];
+  const v = (i, k) => i * 4 + k; // i번째 x 위치의 k번째 점 (0앞위 1앞아래 2뒤위 3뒤아래)
+
+  for (let i = 0; i < n; i++) {
+    const j = i + 1;
+    // 앞면
+    index.push(v(i, 0), v(i, 1), v(j, 1), v(i, 0), v(j, 1), v(j, 0));
+    // 뒷면
+    index.push(v(i, 2), v(j, 2), v(j, 3), v(i, 2), v(j, 3), v(i, 3));
+    // 윗면
+    index.push(v(i, 0), v(j, 0), v(j, 2), v(i, 0), v(j, 2), v(i, 2));
+    // 아랫면
+    index.push(v(i, 1), v(i, 3), v(j, 3), v(i, 1), v(j, 3), v(j, 1));
+  }
+  // 서쪽 끝면, 동쪽 끝면
+  index.push(v(0, 0), v(0, 2), v(0, 3), v(0, 0), v(0, 3), v(0, 1));
+  index.push(v(n, 0), v(n, 1), v(n, 3), v(n, 0), v(n, 3), v(n, 2));
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    flatShading: true,   // 면마다 밝기를 따로 → 각진 블록처럼 보인다
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+  return mesh;
+}
+
+/* ---- 층 모양 다시 계산 ----
+   topW/topE    : 서쪽·동쪽 윗면 깊이
+   bottomW/bottomE : 서쪽·동쪽 아랫면 깊이
+   그 사이는 서→동으로 곧게 이어 준다(직선 보간). */
+function updateLayer(mesh, topW, topE, bottomW, bottomE) {
+  const n = BLOCK.segments;
+  const pos = mesh.geometry.attributes.position;
+  const zFront = BLOCK.thickness / 2;
+  const zBack = -BLOCK.thickness / 2;
+
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;                              // 0 = 서쪽 끝, 1 = 동쪽 끝
+    const x = -BLOCK.width / 2 + t * BLOCK.width;
+    const top = -(topW + (topE - topW) * t);      // 깊이는 아래로 → y는 음수
+    const bottom = -(bottomW + (bottomE - bottomW) * t);
+
+    pos.setXYZ(i * 4 + 0, x, top, zFront);
+    pos.setXYZ(i * 4 + 1, x, bottom, zFront);
+    pos.setXYZ(i * 4 + 2, x, top, zBack);
+    pos.setXYZ(i * 4 + 3, x, bottom, zBack);
+  }
+  pos.needsUpdate = true;
+  mesh.geometry.computeBoundingSphere();
+}
+
+// 세 층 만들기
+const warmLayer = makeLayer(COLORS.warm);
+const thermoLayer = makeLayer(COLORS.thermocline);
+const coldLayer = makeLayer(COLORS.cold);
+
+// 블록 전체 테두리 선 (모양이 바뀌어도 바깥 틀은 그대로)
+const outline = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(BLOCK.width, BLOCK.depth, BLOCK.thickness)),
+  new THREE.LineBasicMaterial({ color: COLORS.edge })
+);
+outline.position.y = -BLOCK.depth / 2;
+scene.add(outline);
+
+/* ---- 글자 표지판("서", "동") ----
+   캔버스에 글자를 그려 그림(텍스처)으로 만든 뒤, 항상 카메라를 향하는 Sprite에 붙인다. */
+function makeLabel(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1f2328';
+  ctx.font = 'bold 72px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 68);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+  sprite.scale.set(1.3, 1.3, 1);
+  scene.add(sprite);
+  return sprite;
+}
+makeLabel(TEXT.west).position.set(-BLOCK.width / 2, 1.1, 0);
+makeLabel(TEXT.east).position.set(BLOCK.width / 2, 1.1, 0);
+
+/* =====================================================================
+   3. 움직이는 요소
+   - 다음 단계에서 바람 화살표, 표층 해수 흐름, 용승, 구름·비를 여기에 만든다.
+   - 이번 1단계에서는 비어 있다.
+   ===================================================================== */
+
+// (다음 단계)
+
+/* =====================================================================
+   4. 상태 전환
+   - selectedMode : 지금 고른 모드 이름 ('normal' / 'elNino' / 'laNina')
+   - current      : 지금 화면에 그려지는 값. 매 프레임 MODES[selectedMode]를 향해 조금씩 다가간다.
+   - 그리는 코드(applyCurrent)는 current만 읽는다. 모드별 if 분기를 쓰지 않는다.
+   ===================================================================== */
+
+let selectedMode = 'normal';
+const current = { ...MODES.normal }; // 처음 값은 평상시로 시작
+
+// 매 프레임 current를 목표값 쪽으로 조금 움직인다.
+// dt(지난 프레임부터 흐른 시간)를 써서, 컴퓨터가 빠르든 느리든 같은 속도로 바뀐다.
+function followTarget(dt) {
+  const target = MODES[selectedMode];
+  const k = 1 - Math.exp(-FOLLOW_SPEED * dt); // 이번 프레임에 남은 거리의 몇 %를 갈지
+  for (const key in target) {
+    current[key] += (target[key] - current[key]) * k;
+  }
+}
+
+// current 값으로 세 층의 모양을 정한다.
+function applyCurrent() {
+  // 따뜻한 해수층: 해수면(0) ~ 따뜻한 층 바닥
+  updateLayer(warmLayer, 0, 0, current.warmWest, current.warmEast);
+  // 수온 약층: 따뜻한 층 바닥 ~ 수온 약층 깊이 (얇은 띠)
+  updateLayer(thermoLayer, current.warmWest, current.warmEast, current.thermoWest, current.thermoEast);
+  // 찬 해수층: 수온 약층 깊이 ~ 바다 바닥
+  updateLayer(coldLayer, current.thermoWest, current.thermoEast, BLOCK.depth, BLOCK.depth);
+}
+
+function setMode(mode) {
+  selectedMode = mode; // 목표만 바꾼다. 실제 모양은 반복 루프에서 천천히 따라간다.
+  showModeText(mode);
+}
+
+/* =====================================================================
+   5. UI
+   - 설명 글, 범례, 버튼 글자를 채우고 버튼 클릭을 연결한다.
+   ===================================================================== */
+
+const buttons = document.querySelectorAll('#modes button');
+
+function showModeText(mode) {
+  document.getElementById('mode-title').textContent = TEXT.modes[mode].title;
+  document.getElementById('mode-body').textContent = TEXT.modes[mode].body;
+  // 선택된 버튼 표시
+  buttons.forEach((btn) => {
+    const on = btn.dataset.mode === mode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+function initUI() {
+  document.getElementById('app-title').textContent = TEXT.appTitle;
+  document.getElementById('hint').textContent = TEXT.hint;
+  document.getElementById('model-note').textContent = TEXT.modelNote;
+
+  // 범례: 색 칸 + 이름
+  const legend = document.getElementById('legend');
+  for (const key of ['warm', 'thermocline', 'cold']) {
+    const li = document.createElement('li');
+    const sw = document.createElement('span');
+    sw.className = 'swatch';
+    sw.style.background = '#' + COLORS[key].toString(16).padStart(6, '0');
+    li.append(sw, TEXT.legend[key]);
+    legend.append(li);
+  }
+
+  buttons.forEach((btn) => {
+    btn.textContent = TEXT.modes[btn.dataset.mode].button;
+    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  });
+
+  showModeText(selectedMode);
+}
+initUI();
+
+// 3D 영역 크기가 바뀌면 캔버스와 카메라 비율을 맞춘다.
+function resize() {
+  const w = sceneBox.clientWidth;
+  const h = sceneBox.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(sceneBox);
+resize();
+
+/* =====================================================================
+   6. 반복 루프
+   - 매 프레임: 값 따라가기 → 모양 다시 그리기 → 마우스 회전 반영 → 화면 그리기
+   ===================================================================== */
+
+const clock = new THREE.Clock();
+
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.1); // 탭을 오래 비웠다 돌아와도 한 번에 튀지 않게
+  followTarget(dt);
+  applyCurrent();
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
