@@ -57,7 +57,7 @@
   #info p.body { font-size: 16px; line-height: 1.75; margin: 0 0 18px; }
   .legend { list-style: none; padding: 0; margin: 0 0 16px; font-size: 14px; }
   .legend li { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-  .legend span.swatch { width: 18px; height: 12px; border-radius: 3px; display: inline-block; }
+  .legend span.swatch { width: 18px; height: 12px; border-radius: 3px; display: inline-block; flex: none; border: 1px solid var(--line); }
   .note { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
   #scene {
     grid-area: scene;
@@ -160,6 +160,8 @@ const TEXT = {
     warm: '따뜻한 해수층',
     thermocline: '수온 약층 (수온이 깊이에 따라 급하게 바뀌는 얇은 층)',
     cold: '찬 해수층',
+    wind: '무역풍 (동 → 서, 셀수록 빠르고 굵고 진함)',
+    flow: '따뜻한 표층 해수의 흐름 (동 → 서)',
   },
   modelNote:
     '※ 화면 속 층의 두께와 깊이는 개념을 보여 주려고 내가 정한 모델 값이며, ' +
@@ -201,6 +203,8 @@ const COLORS = {
   thermocline: 0xf6e7b0, // 수온 약층 (밝은 경계면)
   cold: 0x2f6fb0,        // 찬 해수 (파랑 계열)
   edge: 0x4a5560,        // 블록 테두리 선
+  wind: 0x7d9cbd,        // 무역풍 화살표 (회청색)
+  flow: 0xfff4d8,        // 표층 해수 입자 (밝은 크림색)
 };
 
 // ---- 1-3. 블록 크기 (3D 공간 단위) ----
@@ -217,30 +221,58 @@ const BLOCK = {
 //    warmWest/warmEast       : 따뜻한 해수층 두께 (해수면 ~ 수온 약층 윗면)
 //    thermoWest/thermoEast   : 수온 약층 깊이 (해수면 ~ 수온 약층 아랫면)
 //    → 수온 약층 = warm ~ thermo 사이의 얇은 띠
+//
+//    tradeWind   : 무역풍 세기 (평상시 = 1.0 기준의 배율)
+//    surfaceFlow : 따뜻한 표층 해수가 서쪽으로 가는 속도 (평상시 = 1.0 기준의 배율)
+//    → 엘니뇨도 0보다 큰 값(약하게)만 쓴다. 0이나 음수(반대 방향)는 쓰지 않는다.
+//      엔픽이 엘니뇨 때 무역풍·서쪽 흐름이 "약해진다"까지만 설명하기 때문이다.
 const MODES = {
   normal: {
     warmWest: 2.0,  warmEast: 0.6,   // 서쪽 두껍고, 동쪽 얇다
     thermoWest: 2.3, thermoEast: 0.9, // 서쪽 깊고, 동쪽 얕다
+    tradeWind: 1.0,                   // 무역풍 보통 (기준)
+    surfaceFlow: 1.0,                 // 서쪽 흐름 보통 (기준)
     // ---- 다음 단계에서 추가할 자리 ----
-    // tradeWind:    무역풍 세기
-    // surfaceSpeed: 표층 해수(서쪽으로 가는 흐름) 속도
     // upwelling:    동태평양 용승 세기
     // rainX:        강수(비구름) 위치 (서↔동)
   },
   elNino: {
     warmWest: 1.4,  warmEast: 1.1,   // 서쪽 얇아지고, 동쪽 두꺼워짐
     thermoWest: 1.7, thermoEast: 1.4, // 기울기가 완만해짐
-    // tradeWind, surfaceSpeed, upwelling, rainX: 다음 단계
+    tradeWind: 0.35,                  // 무역풍 약화
+    surfaceFlow: 0.35,                // 서쪽 흐름 약해짐
+    // upwelling, rainX: 다음 단계
   },
   laNina: {
     warmWest: 2.5,  warmEast: 0.3,   // 서쪽 더 두껍고, 동쪽 더 얇음
     thermoWest: 2.8, thermoEast: 0.6, // 평상시보다 가파름
-    // tradeWind, surfaceSpeed, upwelling, rainX: 다음 단계
+    tradeWind: 1.6,                   // 무역풍 강화
+    surfaceFlow: 1.6,                 // 서쪽 흐름 강해짐
+    // upwelling, rainX: 다음 단계
   },
 };
 
 // 값이 목표를 따라가는 빠르기 (클수록 빨리 바뀐다)
 const FOLLOW_SPEED = 2.5;
+
+// ---- 1-5. 움직이는 요소의 기본값 ----
+// 아래 '기준 속도'에 MODES의 배율(tradeWind, surfaceFlow)을 곱해서 실제 속도를 정한다.
+// (이것도 보기 좋게 정한 모델 값이다.)
+const WIND = {
+  rows: [                       // 화살표 줄의 위치 (높이 y, 앞뒤 z)
+    { y: 2.0, z: 1.0 },
+    { y: 2.6, z: -0.2 },
+    { y: 3.2, z: -1.2 },
+  ],
+  perRow: 4,                    // 한 줄에 화살표 몇 개
+  baseSpeed: 2.2,               // 기준 속도 (초당 이동 거리)
+};
+const FLOW = {
+  countFront: 70,               // 앞 단면에 보이는 입자 수
+  countTop: 70,                 // 바다 윗면(해수면)에 보이는 입자 수
+  baseSpeed: 0.07,              // 기준 속도 (1초에 블록 길이의 몇 배를 가는지)
+  size: 0.2,                    // 입자 크기
+};
 
 /* =====================================================================
    2. 장면 만들기
@@ -262,7 +294,7 @@ camera.position.set(4, 4, 17);
 
 // 마우스로 돌려 보기
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, -BLOCK.depth / 2, 0); // 블록 가운데를 중심으로 돈다
+controls.target.set(0, -1, 0); // 블록과 그 위 바람까지 한 화면에 들어오도록 중심을 조금 위로
 controls.enableDamping = true;
 controls.minDistance = 8;
 controls.maxDistance = 40;
@@ -381,11 +413,146 @@ makeLabel(TEXT.east).position.set(BLOCK.width / 2, 1.1, 0);
 
 /* =====================================================================
    3. 움직이는 요소
-   - 다음 단계에서 바람 화살표, 표층 해수 흐름, 용승, 구름·비를 여기에 만든다.
-   - 이번 1단계에서는 비어 있다.
+   - 2단계: 무역풍 화살표, 표층 해수 입자
+   - 다음 단계에서 용승, 구름·비를 여기에 추가한다.
+   - 여기 있는 update 함수들은 current 값만 읽는다. 모드별 if 분기는 없다.
+     (current는 4번 구역에 있지만, update 함수는 반복 루프에서 불리므로 문제없다.)
    ===================================================================== */
 
-// (다음 단계)
+const HALF_W = BLOCK.width / 2; // 블록 가운데에서 서쪽(동쪽) 끝까지 거리
+
+// 끝에 가까울수록 0, 안쪽은 1을 돌려준다.
+// 화살표가 동쪽 끝에서 나타나고 서쪽 끝에서 사라질 때 갑자기 튀지 않고 흐려지게 한다.
+function edgeFade(x) {
+  const distToEdge = Math.min(x + HALF_W, HALF_W - x);
+  return Math.max(0, Math.min(1, distToEdge / 1.0));
+}
+
+/* ---- 3-1. 무역풍 화살표 ----
+   바다 위 공중에 동쪽 → 서쪽을 가리키는 화살표를 여러 개 띄운다.
+   화살표 하나 = 몸통(원기둥) + 머리(원뿔). 머리가 서쪽(-x)을 향한다.
+   무역풍이 셀수록(tradeWind가 클수록): 빠르게 흐르고, 굵고, 진해진다. */
+const arrowShaftGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.2, 12);
+const arrowHeadGeo = new THREE.ConeGeometry(0.16, 0.4, 16);
+
+function makeArrow() {
+  // 화살표마다 재질을 따로 둔다 → 화살표마다 투명도를 다르게(끝에서 흐리게) 할 수 있다.
+  const material = new THREE.MeshStandardMaterial({
+    color: COLORS.wind,
+    roughness: 0.6,
+    transparent: true,
+    depthWrite: false,
+  });
+  const shaft = new THREE.Mesh(arrowShaftGeo, material);
+  shaft.rotation.z = Math.PI / 2;   // 세로로 선 원기둥을 눕혀 x축 방향으로
+  shaft.position.x = 0.35;          // 몸통은 동쪽(뒤)에
+  const head = new THREE.Mesh(arrowHeadGeo, material);
+  head.rotation.z = Math.PI / 2;    // 위를 향한 원뿔 끝을 서쪽(-x)으로 돌린다
+  head.position.x = -0.45;          // 머리는 서쪽(앞)에
+
+  const arrow = new THREE.Group();
+  arrow.add(shaft, head);
+  arrow.userData.material = material;
+  scene.add(arrow);
+  return arrow;
+}
+
+const windArrows = [];
+WIND.rows.forEach((row, r) => {
+  const gap = BLOCK.width / WIND.perRow; // 같은 줄 화살표 사이 간격
+  for (let i = 0; i < WIND.perRow; i++) {
+    const arrow = makeArrow();
+    // 줄마다 시작 위치를 조금씩 엇갈리게 해서 화살표가 한 줄로 겹쳐 보이지 않게 한다.
+    arrow.position.set(-HALF_W + (i + r / WIND.rows.length) * gap, row.y, row.z);
+    windArrows.push(arrow);
+  }
+});
+
+function updateWind(dt) {
+  const w = current.tradeWind;                  // 지금 무역풍 세기
+  const speed = WIND.baseSpeed * w;             // 세기 → 흐르는 속도
+  const thick = 0.5 + 0.6 * w;                  // 세기 → 굵기 배율
+  const length = 0.7 + 0.35 * w;                // 세기 → 길이 배율
+  const opacity = Math.min(1, 0.2 + 0.5 * w);   // 세기 → 진하기
+
+  for (const arrow of windArrows) {
+    arrow.position.x -= speed * dt;             // 서쪽(-x)으로 이동
+    if (arrow.position.x < -HALF_W) arrow.position.x += BLOCK.width; // 서쪽 끝을 지나면 동쪽 끝으로
+    arrow.scale.set(length, thick, thick);
+    arrow.userData.material.opacity = opacity * edgeFade(arrow.position.x);
+  }
+}
+
+/* ---- 3-2. 표층 해수 입자 ----
+   따뜻한 해수층 안에서 동쪽 → 서쪽으로 흐르는 작은 점들.
+   따뜻한 층 블록은 불투명해서 속에 있는 점은 보이지 않는다.
+   그래서 점을 블록의 겉면 두 곳에 붙여서 보여 준다:
+     - 앞 단면: 따뜻한 층 두께 안쪽 (깊이 방향 흐름이 보이게)
+     - 윗면(해수면): 바다 표면 위 (위에서 볼 때 보이게)
+   표층 흐름이 셀수록(surfaceFlow가 클수록) 빨리 흐른다. */
+const FLOW_TOTAL = FLOW.countFront + FLOW.countTop;
+const flowT = new Float32Array(FLOW_TOTAL);    // 서→동 위치 (0 = 서쪽 끝, 1 = 동쪽 끝)
+const flowK = new Float32Array(FLOW_TOTAL);    // 앞 단면 점: 따뜻한 층 안 깊이 비율 / 윗면 점: 앞뒤(z) 위치
+for (let i = 0; i < FLOW_TOTAL; i++) {
+  flowT[i] = Math.random();
+  flowK[i] = i < FLOW.countFront
+    ? 0.15 + Math.random() * 0.7                                    // 따뜻한 층 두께의 15~85% 깊이
+    : (Math.random() - 0.5) * (BLOCK.thickness - 0.2);              // 윗면 앞뒤 아무 곳
+}
+
+// 동그란 점 모양 그림 (기본 점은 네모라서)
+function makeDotTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(16, 16, 14, 0, Math.PI * 2);
+  ctx.fill();
+  return new THREE.CanvasTexture(c);
+}
+
+const flowGeometry = new THREE.BufferGeometry();
+flowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(FLOW_TOTAL * 3), 3));
+const flowPoints = new THREE.Points(
+  flowGeometry,
+  new THREE.PointsMaterial({
+    color: COLORS.flow,
+    size: FLOW.size,
+    map: makeDotTexture(),
+    transparent: true,
+    alphaTest: 0.5,
+  })
+);
+scene.add(flowPoints);
+
+// 서→동 위치 t(0~1)에서 따뜻한 층의 두께 (서쪽 값과 동쪽 값을 직선으로 이음)
+function warmThicknessAt(t) {
+  return current.warmWest + (current.warmEast - current.warmWest) * t;
+}
+
+function updateSurfaceFlow(dt) {
+  const step = FLOW.baseSpeed * current.surfaceFlow * dt; // 이번 프레임에 서쪽으로 갈 거리
+  const pos = flowGeometry.attributes.position;
+  const zFront = BLOCK.thickness / 2 + 0.02; // 앞 단면보다 아주 살짝 앞 (면에 묻히지 않게)
+
+  for (let i = 0; i < FLOW_TOTAL; i++) {
+    flowT[i] -= step;                     // 서쪽으로 이동
+    if (flowT[i] < 0) flowT[i] += 1;      // 서쪽 끝을 지나면 동쪽 끝으로
+    const t = flowT[i];
+    const x = -HALF_W + t * BLOCK.width;
+
+    if (i < FLOW.countFront) {
+      // 앞 단면 점: 따뜻한 층 두께가 바뀌면 점의 깊이도 같이 바뀐다
+      pos.setXYZ(i, x, -flowK[i] * warmThicknessAt(t), zFront);
+    } else {
+      // 윗면 점: 해수면 바로 위
+      pos.setXYZ(i, x, 0.02, flowK[i]);
+    }
+  }
+  pos.needsUpdate = true;
+  flowGeometry.computeBoundingSphere();
+}
 
 /* =====================================================================
    4. 상태 전환
@@ -447,7 +614,7 @@ function initUI() {
 
   // 범례: 색 칸 + 이름
   const legend = document.getElementById('legend');
-  for (const key of ['warm', 'thermocline', 'cold']) {
+  for (const key of ['warm', 'thermocline', 'cold', 'wind', 'flow']) {
     const li = document.createElement('li');
     const sw = document.createElement('span');
     sw.className = 'swatch';
@@ -478,7 +645,8 @@ resize();
 
 /* =====================================================================
    6. 반복 루프
-   - 매 프레임: 값 따라가기 → 모양 다시 그리기 → 마우스 회전 반영 → 화면 그리기
+   - 매 프레임: 값 따라가기 → 모양 다시 그리기 → 바람·해수 움직이기
+                → 마우스 회전 반영 → 화면 그리기
    ===================================================================== */
 
 const clock = new THREE.Clock();
@@ -487,6 +655,8 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.1); // 탭을 오래 비웠다 돌아와도 한 번에 튀지 않게
   followTarget(dt);
   applyCurrent();
+  updateWind(dt);
+  updateSurfaceFlow(dt);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
