@@ -75,9 +75,14 @@
 | 엘니뇨 때 대기 순환 화살표 방향 | 공식 자료는 "약해짐, 아주 강하면 없어질 수 있음"까지만. "반대로 돈다"는 근거 못 찾음 (확인 필요) |
 | 라니냐 때 "연안 냉해" | 근거 못 찾음 (확인 필요), 3D에서 제외 |
 | 무역풍 정의 (위도 0~30°) | 교육용 자료에서 확인, 기상청 정의는 못 찾음 |
+| 라니냐 때 무역풍·용승·강수 (2026-11-25 확인) | 맞음. 무역풍이 비정상적으로 강해지고, 남미 연안 용승이 강해지고, 서쪽 적도 태평양 강수가 늘어나고, 동태평양은 비구름 형성이 억제됨 (NASA Earth Observatory) |
+| 라니냐 때 대기 순환 (2026-11-25 확인) | 맞음. 워커 순환이 평상시보다 강해지고 서쪽 상승 기류와 동·중태평양 하강 기류가 더 뚜렷해짐 (Penn State METEO 3). NOAA 문장은 못 찾음 (확인 필요) |
+| 평상시 서태평양 상승 기류 (2026-11-25 확인) | 서쪽의 따뜻한 바다가 인도네시아 상공 대류를 일으킴 (Penn State METEO 3). 3D의 "열과 수증기를 받아"는 이 설명을 줄인 것 |
 
 ## 11. 출처
 - 강태욱 외, 엔픽 고등 통합과학2 (2026년용), 미래엔, 2024.11.4 발행 (2022 개정 반영, 개념 기본서), 9강, 100쪽
 - 선생님 제작 학습지, 통합과학2 Ⅱ. 환경과 에너지
 - 3D 물리 교과서 게시물: the_edit.co.kr 인스타그램, 2026년 10월 26일 (게시물 글에 Opus 5.5로 제작했다고 적혀 있어 올해로 판단), 확인일 2026-11-12
 - NOAA JetStream, ENSO patterns / NOAA CPC, The ENSO Cycle (Low-Level Winds, Subsurface Temperatures, La Niña Conditions) / NASA Earth Observatory, El Niño / 기상청 날씨누리, 엘니뇨/라니냐 전망 (확인일 2026-11-12)
+- NASA Earth Observatory, La Niña fact sheet (https://science.nasa.gov/earth/earth-observatory/la-nina-fact-sheet/) (확인일 2026-11-25)
+- Penn State METEO 3, Local and Global Effects of El Niño and La Niña (https://courses.ems.psu.edu/meteo3/node/2273) (확인일 2026-11-25)
