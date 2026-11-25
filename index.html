@@ -274,14 +274,14 @@ const COLORS = {
 //    xr        : 상승 기류 x 위치 (블록 x = -10 서쪽 끝 ~ +10 동쪽 끝)
 //    xsA       : 대기 순환 고리의 하강 기류 x 위치
 //    sA        : 대기 순환 고리 세기 (0이면 보이지 않음)
-//    westSink  : 서쪽 하강 기류 화살표 세기 (0이면 보이지 않음)
+//    sB        : 서쪽 반대 고리 세기 (0이면 보이지 않음. 엘니뇨 때만 0보다 크다)
 //    cx, cs    : 구름 x 위치, 구름 크기
 //    rain      : 빗줄기 양 (0 ~ 1)
 // → 엘니뇨도 wind·current는 0보다 큰 값(약하게)만 쓴다. 엔픽이 "약해진다"까지만 설명하기 때문이다.
 const MODES = {
-  normal: { wind: 1,   current: 1,    upwell: 1,   thW: 2.3, thE: 0.9,  sstE: 0.55, sstW: 0,    xr: -7,  xsA: 7.5, sA: 1,   westSink: 0,   cx: -7,  cs: 1,    rain: 0.6 },
-  elnino: { wind: 0.4, current: 0.35, upwell: 0.3, thW: 1.7, thE: 1.6,  sstE: 0.08, sstW: 0.25, xr: 5.2, xsA: 9.2, sA: 0.8, westSink: 0.8, cx: 5.2, cs: 1.05, rain: 0.7 },
-  lanina: { wind: 1.6, current: 1.6,  upwell: 1.7, thW: 2.9, thE: 0.35, sstE: 1,    sstW: 0,    xr: -8,  xsA: 8,   sA: 1.4, westSink: 0,   cx: -8,  cs: 1.4,  rain: 1 },
+  normal: { wind: 1,   current: 1,    upwell: 1,   thW: 2.3, thE: 0.9,  sstE: 0.55, sstW: 0,    xr: -7,  xsA: 7.5, sA: 1,   sB: 0,   cx: -7,  cs: 1,    rain: 0.6 },
+  elnino: { wind: 0.4, current: 0.35, upwell: 0.3, thW: 1.7, thE: 1.6,  sstE: 0.08, sstW: 0.25, xr: 5.2, xsA: 9.2, sA: 0.8, sB: 0.8, cx: 5.2, cs: 1.05, rain: 0.7 },
+  lanina: { wind: 1.6, current: 1.6,  upwell: 1.7, thW: 2.9, thE: 0.35, sstE: 1,    sstW: 0,    xr: -8,  xsA: 8,   sA: 1.4, sB: 0,   cx: -8,  cs: 1.4,  rain: 1 },
 };
 
 // ---- 1-5. 단계 표: MODES의 각 값이 몇 단계에서 바뀌는지 (시안의 G) ----
@@ -289,7 +289,7 @@ const MODES = {
 const STEP_OF = {
   wind: 1, current: 2,
   upwell: 3, thW: 3, thE: 3, sstE: 3, sstW: 3,
-  xr: 4, xsA: 4, sA: 4, westSink: 4,
+  xr: 4, xsA: 4, sA: 4, sB: 4,
   cx: 5, cs: 5, rain: 5,
 };
 const STEP_COUNT = 5;
@@ -309,14 +309,8 @@ const BOX = {
   DEPTH: 5,    // 바다 깊이
 };
 
-// ---- 1-8. 서쪽 하강 기류 화살표 ----
-const WEST_SINK = {
-  x: -8,          // 위치 (시안의 서쪽 고리가 내려오던 자리)
-  yTop: 5.2,      // 화살표가 나타나는 높이
-  span: 2.4,      // 내려오는 길이 (짧게)
-  count: 2,       // 화살표 개수
-  speed: 1.1,     // 내려오는 빠르기
-};
+// ---- 1-8. 서쪽 반대 고리 ----
+const WEST_LOOP_X = -8;    // 서쪽 반대 고리(loopB)가 내려오는 x 위치 (시안 값)
 
 /* =====================================================================
    2. 장면 만들기
@@ -442,7 +436,7 @@ land(X1 + 0.75);
 /* =====================================================================
    3. 움직이는 요소
    - 무역풍 화살표, 표층 해수 화살표, 용승 화살표,
-     대기 순환 고리, 서쪽 하강 기류 화살표, 구름과 비
+     대기 순환 고리(동쪽 고리 + 서쪽 반대 고리), 구름과 비
    - 여기 있는 update 함수들은 current(와 4번 구역의 강조값 dim, 표시값 fade)만 읽는다.
      모드별 if 분기는 없다.
    ===================================================================== */
@@ -465,7 +459,7 @@ function arrow(color, len, r) {
 }
 
 // 움직임 위치(위상). 세기가 클수록 빨리 쌓인다
-const ph = { wind: 0, cur: 0, up: 0, sink: 0, rain: 0 };
+const ph = { wind: 0, cur: 0, up: 0, rain: 0 };
 
 /* ---- 3-1. 무역풍 화살표 (단계 1) / 표층 해수 화살표 (단계 2) ----
    동 → 서로 흐른다. 셀수록 빠르고, 크고, 진하다. */
@@ -540,8 +534,11 @@ function drawOcean() {
 }
 
 /* ---- 3-3. 대기 순환 고리 (단계 4) ----
-   xr에서 올라가 높은 곳에서 동쪽으로 가고 xsA에서 내려온 뒤, 낮은 곳에서 서쪽으로 돌아온다.
-   고리는 하나만 쓴다(방향은 모든 모드에서 같다). */
+   고리 A: xr에서 올라가 높은 곳에서 동쪽으로 가고 xsA에서 내려온 뒤, 낮은 곳에서 서쪽으로 돌아온다.
+   고리 B(서쪽 반대 고리): xr에서 올라가 높은 곳에서 서쪽으로 가고 WEST_LOOP_X에서 내려온다.
+     엘니뇨 때 엔픽 글의 "서태평양 하강 기류"를 표현하는 단순화다(시안 그대로).
+     아래쪽 흐름이 무역풍 화살표와 반대로 보이는 점은 PRD 한계에 적었다.
+   두 고리 모두 세기(sA, sB)가 0이면 보이지 않는다. 모드별 if는 쓰지 않는다. */
 const sp = v => Math.sign(v) * Math.sqrt(Math.abs(v));
 // 고리 위 u(0~1) 위치의 점. u = 0이 상승 기류 자리
 function loopPt(xr, xs, u, out) {
@@ -566,7 +563,7 @@ function mkLoop() {
   scene.add(line);
   return { m, lm, cones, lg };
 }
-const loopA = mkLoop(), pa = { x: 0, y: 0 }, pb = { x: 0, y: 0 };
+const loopA = mkLoop(), loopB = mkLoop(), pa = { x: 0, y: 0 }, pb = { x: 0, y: 0 };
 const lp = { f: 0, k: 0 };
 
 function drawLoop(L, xr, xs, s, phase, dimv) {
@@ -586,7 +583,7 @@ function drawLoop(L, xr, xs, s, phase, dimv) {
     cl[i] = per; qx = pa.x; qy = pa.y; PX[i] = qx; PY[i] = qy;
   }
   L.per = per;
-  // 화살표 개수: 둘레에 맞추되 최대 16개(평상시와 라니냐가 같다). 상승 기류 자리(u=0)를 기준으로 놓는다
+  // 화살표 개수: 둘레에 맞추되 최대 16개(평상시와 라니냐가 같다). 상승 기류 자리(u=0)를 기준으로 놓아 두 고리가 같이 지나간다
   const nt = Math.max(3, Math.min(16, Math.round(per / 2.25)));
   if (L.nf == null || Math.abs(nt - L.nf) < 0.01) L.nf = nt; else L.nf += (nt - L.nf) * phase.k;
   const S = per / L.nf, half = per / 2, e = Math.min(1, Math.abs(L.nf - Math.round(L.nf)) * 2);
@@ -613,37 +610,16 @@ function drawLoop(L, xr, xs, s, phase, dimv) {
   p.needsUpdate = true;
 }
 
+// 고리 A: xr → xsA (동쪽 하강). 고리 B: xr → WEST_LOOP_X (서쪽 하강, sB가 0이면 보이지 않는다)
+// 두 고리는 같은 위상(lp)을 써서 상승 기류 자리에서 화살표가 같이 지나간다.
 function updateLoop(dt) {
   lp.f = (lp.f + dt * 1.2 * (0.5 + current.sA) / 2.25) % 1;
   lp.k = 1 - Math.exp(-dt * 3);
   drawLoop(loopA, current.xr, current.xsA, current.sA, lp, dim[4]);
+  drawLoop(loopB, current.xr, WEST_LOOP_X, current.sB, lp, dim[4]);
 }
 
-/* ---- 3-4. 서쪽 하강 기류 화살표 (단계 4) ----
-   서쪽 하늘에서 아래로 내려오는 짧은 화살표.
-   westSink가 클수록 크고 진하다. 0이면 보이지 않는다.
-   (모드를 보고 켜고 끄는 것이 아니라, 값이 0에 가까워지면 저절로 사라진다.) */
-const sinks = [];
-for (let i = 0; i < WEST_SINK.count; i++) {
-  const a = arrow(COLORS.air, 0.7, 0.06);
-  a.rotation.z = -Math.PI / 2;    // 아래를 가리키게
-  a.userData.ph = i * WEST_SINK.span / WEST_SINK.count;
-  sinks.push(a);
-}
-
-function updateWestSink(dt) {
-  ph.sink += dt * WEST_SINK.speed;
-  const s = current.westSink, span = WEST_SINK.span;
-  sinks.forEach(a => {
-    const d = mod(ph.sink + a.userData.ph, span);
-    a.position.set(WEST_SINK.x, WEST_SINK.yTop - d, 0);
-    a.scale.set(0.55 + 0.5 * s, 0.75 + 0.35 * s, 0.75 + 0.35 * s);
-    a.userData.m.opacity = Math.min(1, d / 0.6, (span - d) / 0.6) * clamp01(s / 0.8) * dim[4];
-    a.visible = s > 0.02;
-  });
-}
-
-/* ---- 3-5. 구름과 비 (단계 5) ----
+/* ---- 3-4. 구름과 비 (단계 5) ----
    구름은 cx 위치에 cs 크기로, 빗줄기는 rain 비율만큼 보인다. */
 const cloud = new THREE.Group();
 const cm = new THREE.MeshPhongMaterial({ color: COLORS.cloud, flatShading: false, shininess: 0, transparent: true });
@@ -921,9 +897,10 @@ lab(() => [3.2, -thermo(3.2) - 0.32, ZH + 0.1], () => T.thermocline, LC.text, { 
 lab(() => [-1, -bound(MODES[BASE_MODE], -1) + 0.38, ZH + 0.14], () => T.baseline, LC.text, { pr: 4, op: () => fade.base });
 lab(() => [current.xr - 1.8 * Math.max(-1, Math.min(1, current.xr / 3)), 3.1, 0], () => T.rise, LC.air, { g: 4, pr: 3 });
 lab(() => [current.xsA - 1.8, 3.5, 0], () => T.sink, LC.air, { g: 4, pr: 3, op: () => (current.sA - 0.35) / 0.4 });
-// 서쪽 하강 기류 이름표: 화살표 오른쪽 옆
-lab(() => [WEST_SINK.x + 1.8, 3.5, 0], () => T.sink, LC.air, { g: 4, pr: 3, op: () => current.westSink / 0.75 });
-lab(() => [(current.xr + current.xsA) / 2, 6.75, 0], () => T.loop, LC.air, { g: 4, pr: 5 });
+// 서쪽 하강 기류 이름표: 서쪽 반대 고리(loopB)가 내려오는 곳 (시안 그대로)
+lab(() => [-6.2, 3.5, 0], () => T.sink, LC.air, { g: 4, pr: 3, op: () => current.sB / 0.75 });
+// 대기 순환 이름표: 서쪽 고리가 셀수록 두 고리 사이로 옮겨 간다 (시안 그대로)
+lab(() => { const w = current.sB / (current.sA + current.sB + 0.001); return [(current.xr + current.xsA) / 2 * (1 - w) + (current.xr - 8) / 2 * w, 6.75, 0]; }, () => T.loop, LC.air, { g: 4, pr: 5 });
 lab(() => [current.cx, 4.9 + 1.55 * current.cs, 0], () => T.cloud, LC.cloud, { g: 5, pr: 3 });
 
 const v3 = new THREE.Vector3(), placed = [], shownLabels = [];
@@ -998,7 +975,6 @@ function loop(now) {
   updateFlows(dt);
   updateUpwelling(dt);
   updateLoop(dt);
-  updateWestSink(dt);
   updateWeather(dt);
 
   controls.autoRotate = SETTINGS.autoRotate;
